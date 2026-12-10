@@ -1,0 +1,168 @@
+{
+ "title": "Reintubation after extubation following cardiac surgery (research model)",
+ "outcome": "reintubation within 48 hours of the first extubation",
+ "scope": "adults extubated in the ICU after CABG, valve surgery, thoracic aortic surgery or heart transplantation",
+ "features": [
+  "mv_duration_hours",
+  "po2_min",
+  "received_rrt",
+  "cerebrovascular_disease",
+  "sbp_mean",
+  "po2_max",
+  "lactate_max",
+  "aniongap_min",
+  "congestive_heart_failure",
+  "last_fio2",
+  "sodium_max",
+  "sbp_max",
+  "ptt_max",
+  "spo2_mean",
+  "platelets_max",
+  "bun_max",
+  "creatinine_min",
+  "bicarbonate_min",
+  "ptt_min",
+  "potassium_min",
+  "ph_min",
+  "hemoglobin_min",
+  "fibrinogen_min",
+  "resp_rate_mean",
+  "aniongap_max",
+  "pco2_max",
+  "pt_max",
+  "inr_max"
+ ],
+ "medians": {
+  "mv_duration_hours": 9.1785,
+  "po2_min": 114.0,
+  "received_rrt": 0.0,
+  "cerebrovascular_disease": 0.0,
+  "sbp_mean": 110.58333333333334,
+  "po2_max": 413.0,
+  "lactate_max": 2.6,
+  "aniongap_min": 10.0,
+  "congestive_heart_failure": 0.0,
+  "last_fio2": 50.0,
+  "sodium_max": 139.0,
+  "sbp_max": 126.0,
+  "ptt_max": 33.8,
+  "spo2_mean": 99.33333333333331,
+  "platelets_max": 167.0,
+  "bun_max": 17.0,
+  "creatinine_min": 0.8,
+  "bicarbonate_min": 23.0,
+  "ptt_min": 28.6,
+  "potassium_min": 4.0,
+  "ph_min": 7.32,
+  "hemoglobin_min": 9.0,
+  "fibrinogen_min": 201.0,
+  "resp_rate_mean": 16.639444444444443,
+  "aniongap_max": 12.0,
+  "pco2_max": 48.0,
+  "pt_max": 15.8,
+  "inr_max": 1.4
+ },
+ "thresholds": {
+  "youden": 0.018593667075037956,
+  "sens80": 0.014173479750752449
+ },
+ "training": {
+  "database": "MIMIC-IV v3.1",
+  "n": 6818,
+  "events": 155,
+  "configuration": "HP_E",
+  "hp": {
+   "n_estimators": 120,
+   "max_depth": 3,
+   "learning_rate": 0.05,
+   "min_child_weight": 5,
+   "reg_lambda": 2.0,
+   "subsample": 0.9,
+   "colsample_bytree": 0.9,
+   "objective": "binary:logistic",
+   "eval_metric": "logloss",
+   "tree_method": "hist"
+  }
+ },
+ "validation": {
+  "internal": {
+   "n": 6818,
+   "events": 155,
+   "auroc": 0.7866160259110253,
+   "lo": 0.7466270400333086,
+   "hi": 0.8234668341781529,
+   "cal_intercept": -0.0661804521137969,
+   "cal_slope": 0.9489343841639956
+  },
+  "external": {
+   "database": "eICU-CRD v2.0",
+   "n": 4518,
+   "events": 175,
+   "auroc": 0.654120588138548,
+   "lo": 0.6098982928193151,
+   "hi": 0.7002155192263413,
+   "cal_intercept": 0.4390923194480998,
+   "cal_slope": 0.70220789656348,
+   "mean_pred": 0.0259678481196578,
+   "recalibrated_auroc": 0.6527324759053978
+  },
+  "logistic_regression": {
+   "internal_auroc": 0.7959816608812267,
+   "external_auroc": 0.6683872241044702
+  },
+  "operating_points": {
+   "youden": {
+    "mimic": {
+     "sensitivity": 0.7290322580645161,
+     "specificity": 0.7103406873780579,
+     "net_benefit": 0.0112106677472929,
+     "treat_all_nb": 0.0042187138576377
+    },
+    "eicu": {
+     "sensitivity": 0.5714285714285714,
+     "specificity": 0.6168547087266866,
+     "net_benefit": 0.0151558107941906,
+     "treat_all_nb": 0.0205218626840515
+    },
+    "eicu_recalibrated": {
+     "net_benefit": 0.0191885827849789,
+     "treat_all_nb": 0.0205218626840515
+    }
+   },
+   "sens80": {
+    "mimic": {
+     "sensitivity": 0.8,
+     "specificity": 0.6030316674170794,
+     "net_benefit": 0.0126095862757574,
+     "treat_all_nb": 0.0086835357389301
+    },
+    "eicu": {
+     "sensitivity": 0.7028571428571428,
+     "specificity": 0.4582086115588303,
+     "net_benefit": 0.0197366794668629,
+     "treat_all_nb": 0.0249135855257986
+    },
+    "eicu_recalibrated": {
+     "net_benefit": 0.0247336174694405,
+     "treat_all_nb": 0.0249135855257986
+    }
+   }
+  }
+ },
+ "explanation_transfer": {
+  "c2_spearman": 0.270935960591133,
+  "c2_ci": [
+   -0.06766206677245544,
+   0.4809048480219385
+  ],
+  "floor_p99": 0.43842364532019706,
+  "ceiling": 0.6503591561477751
+ },
+ "provenance": {
+  "source_bundle": "xgb_reint48_revision.pkl",
+  "source_md5": "0fb1766e11999551f36e094538f8b642",
+  "resdir": "rev_results_v8",
+  "xgboost": "1.7.6",
+  "python": "3.11.15"
+ }
+}

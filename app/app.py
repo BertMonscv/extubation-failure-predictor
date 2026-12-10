@@ -1,504 +1,248 @@
-"""
-Streamlit app — Extubation Failure Risk Predictor
-==================================================
-MIMIC-IV trained, eICU externally validated XGBoost model with
-SHAP-based individual-patient explanations.
+"""Streamlit application: reintubation within 48 hours after extubation following cardiac surgery.
 
-Run locally:        streamlit run app.py
-Deploy:             push this repo to GitHub, then connect the repo on
-                    https://share.streamlit.io/  (Streamlit Community Cloud)
+Runs the revised research model exported by make_app_bundle.py: the XGBoost booster (model.json) with
+training-median imputation, and per-patient TreeSHAP from xgboost's pred_contribs, as in the paper.
+All numbers shown about the model's performance come from app_meta.json (aggregate results only).
+For research and educational use only; not for clinical decision-making.
+
+  streamlit run app.py
 """
-from __future__ import annotations
-import os
+import json
 from pathlib import Path
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import pickle
 import streamlit as st
-import streamlit.components.v1 as components
+import xgboost as xgb
 
-# Heavy ML imports inside the app — kept here so a missing dep raises early
-import shap
-import xgboost  # noqa: F401  (needed for unpickling the bundle)
+HERE = Path(__file__).resolve().parent
+UP, DOWN, INK, INK2 = "#ec4647", "#257de0", "#191919", "#666666"
+LAB_WIN = "lowest or highest value from 6 hours before ICU admission to extubation"
+VIT_WIN = "from ICU admission to extubation, summarised over hourly means"
 
-
-# ----------------------------------------------------------------------------
-# Constants
-# ----------------------------------------------------------------------------
-APP_TITLE = "Extubation Failure Risk Predictor"
-APP_SUB = ("XGBoost (n=300, depth=5) · trained on MIMIC-IV · "
-           "externally validated on eICU-CRD · with SHAP individual explanations")
-
-# Default location for the bundled model file (relative to repo root).
-# Streamlit Cloud will see this if you commit the file alongside app.py.
-# Try, in order: alongside app.py (Streamlit Cloud), the parent repo's
-# models/ directory (local repo clone), then the current working dir.
-_CANDIDATE_MODEL_PATHS = [
-    Path("xgb_extubation_failure_v2.pkl"),
-    Path(__file__).resolve().parent / "xgb_extubation_failure_v2.pkl",
-    Path(__file__).resolve().parent.parent / "models" / "xgb_extubation_failure_v2.pkl",
-]
-DEFAULT_MODEL_PATH = next((p for p in _CANDIDATE_MODEL_PATHS if p.exists()),
-                          _CANDIDATE_MODEL_PATHS[0])
-
-# Operating thresholds shipped in the model bundle (for reference / fallback)
-DEFAULT_THRESHOLDS = {
-    "Sens-80 (high-sensitivity, screening)": 0.0317,
-    "Youden (balanced)": 0.0491,
-    "Default 0.5 (high-specificity, rarely useful at 4% prevalence)": 0.5,
+# feature: (label, unit, section, min, max, step, decimals, help)
+SPEC = {
+    "mv_duration_hours": ("Invasive ventilation, ICU admission to extubation", "h", "Ventilation", 0.0, 500.0, 0.5, 1,
+                          "Time from ICU admission to the first extubation"),
+    "last_fio2": ("Last ventilator FiO2 before extubation", "%", "Ventilation", 21.0, 100.0, 1.0, 0,
+                  "Last FiO2 set on the ventilator during the first invasive episode"),
+    "po2_min": ("PaO2, minimum", "mmHg", "Arterial blood gas", 15.0, 700.0, 1.0, 0, LAB_WIN),
+    "po2_max": ("PaO2, maximum", "mmHg", "Arterial blood gas", 15.0, 800.0, 1.0, 0, LAB_WIN),
+    "pco2_max": ("PaCO2, maximum", "mmHg", "Arterial blood gas", 10.0, 150.0, 0.5, 1, LAB_WIN),
+    "ph_min": ("pH, minimum", "", "Arterial blood gas", 6.50, 7.80, 0.01, 2, LAB_WIN),
+    "lactate_max": ("Lactate, maximum (any specimen)", "mmol/L", "Arterial blood gas", 0.1, 30.0, 0.1, 1, LAB_WIN),
+    "hemoglobin_min": ("Haemoglobin, minimum", "g/dL", "Haematology and coagulation", 2.0, 22.0, 0.1, 1, LAB_WIN),
+    "platelets_max": ("Platelets, maximum", "x10^9/L", "Haematology and coagulation", 1.0, 1500.0, 1.0, 0, LAB_WIN),
+    "ptt_min": ("aPTT, minimum", "s", "Haematology and coagulation", 10.0, 250.0, 0.5, 1, LAB_WIN),
+    "ptt_max": ("aPTT, maximum", "s", "Haematology and coagulation", 10.0, 250.0, 0.5, 1, LAB_WIN),
+    "pt_max": ("Prothrombin time, maximum", "s", "Haematology and coagulation", 5.0, 150.0, 0.1, 1, LAB_WIN),
+    "inr_max": ("INR, maximum", "", "Haematology and coagulation", 0.5, 20.0, 0.05, 2, LAB_WIN),
+    "fibrinogen_min": ("Fibrinogen, minimum", "mg/dL", "Haematology and coagulation", 20.0, 1500.0, 1.0, 0, LAB_WIN),
+    "sodium_max": ("Sodium, maximum", "mmol/L", "Chemistry", 100.0, 190.0, 1.0, 0, LAB_WIN),
+    "potassium_min": ("Potassium, minimum", "mmol/L", "Chemistry", 1.0, 9.0, 0.1, 1, LAB_WIN),
+    "bicarbonate_min": ("Bicarbonate, minimum", "mmol/L", "Chemistry", 1.0, 60.0, 0.5, 0, LAB_WIN),
+    "aniongap_min": ("Anion gap, minimum", "mmol/L", "Chemistry", -10.0, 60.0, 0.5, 0, LAB_WIN),
+    "aniongap_max": ("Anion gap, maximum", "mmol/L", "Chemistry", -10.0, 70.0, 0.5, 0, LAB_WIN),
+    "bun_max": ("Blood urea nitrogen, maximum", "mg/dL", "Chemistry", 1.0, 300.0, 1.0, 0, LAB_WIN),
+    "creatinine_min": ("Creatinine, minimum", "mg/dL", "Chemistry", 0.1, 25.0, 0.05, 2, LAB_WIN),
+    "sbp_mean": ("Systolic blood pressure, mean", "mmHg", "Vital signs", 40.0, 250.0, 1.0, 0, VIT_WIN),
+    "sbp_max": ("Systolic blood pressure, maximum", "mmHg", "Vital signs", 40.0, 300.0, 1.0, 0, VIT_WIN),
+    "spo2_mean": ("SpO2, mean", "%", "Vital signs", 50.0, 100.0, 0.1, 1, VIT_WIN),
+    "resp_rate_mean": ("Respiratory rate, mean", "/min", "Vital signs", 2.0, 60.0, 0.1, 1, VIT_WIN),
+    "congestive_heart_failure": ("Congestive heart failure", "", "Comorbidity and renal support", 0, 1, 1, 0,
+                                 "Charlson comorbidity, from diagnosis codes"),
+    "cerebrovascular_disease": ("Cerebrovascular disease", "", "Comorbidity and renal support", 0, 1, 1, 0,
+                                "Charlson comorbidity, from diagnosis codes"),
+    "received_rrt": ("Renal replacement therapy", "", "Comorbidity and renal support", 0, 1, 1, 0,
+                     "Started before extubation, or chronic dialysis"),
 }
+BINARY = ("congestive_heart_failure", "cerebrovascular_disease", "received_rrt")
+SECTIONS = ["Ventilation", "Arterial blood gas", "Haematology and coagulation", "Chemistry", "Vital signs",
+            "Comorbidity and renal support"]
 
-# Per-feature input spec:
-#   label, default (used as fallback if imputer doesn't have it), unit,
-#   min, max, step, help text
-# `default` here is overridden by the bundle's imputer.statistics_ at runtime.
-FEATURE_SPECS: dict[str, dict] = {
-    # — Mechanical ventilation —
-    "mv_duration_hours":   dict(label="MV duration",            unit="hours",      vmin=0.0,   vmax=300.0, step=0.5,
-                                  group="Mechanical ventilation",
-                                  help="Cumulative invasive ventilation time before extubation"),
-    "last_fio2":           dict(label="Last FiO₂",              unit="%",          vmin=21.0,  vmax=100.0, step=1.0,
-                                  group="Mechanical ventilation",
-                                  help="FiO₂ at the last ventilator setting before extubation (percent)"),
-    "spo2_mean":           dict(label="SpO₂ (mean, day 1)",     unit="%",          vmin=70.0,  vmax=100.0, step=0.1,
-                                  group="Mechanical ventilation"),
-    "resp_rate_mean":      dict(label="Resp rate (mean)",       unit="breaths/min", vmin=5.0,  vmax=50.0,  step=0.1,
-                                  group="Mechanical ventilation"),
-
-    # — Comorbidities (binary) —
-    "received_rrt":            dict(label="Renal replacement therapy",     binary=True,
-                                     group="Comorbidities & treatments"),
-    "congestive_heart_failure": dict(label="Congestive heart failure",      binary=True,
-                                     group="Comorbidities & treatments"),
-    "cerebrovascular_disease":  dict(label="Cerebrovascular disease",       binary=True,
-                                     group="Comorbidities & treatments"),
-
-    # — Vitals —
-    "sbp_mean":            dict(label="SBP (mean, day 1)",      unit="mmHg",       vmin=50.0,  vmax=220.0, step=1.0,
-                                  group="Vital signs"),
-    "sbp_max":             dict(label="SBP (max, day 1)",       unit="mmHg",       vmin=60.0,  vmax=260.0, step=1.0,
-                                  group="Vital signs"),
-
-    # — Arterial blood gas / oxygenation —
-    "po2_min":             dict(label="PO₂ (min)",              unit="mmHg",       vmin=20.0,  vmax=300.0, step=1.0,
-                                  group="Arterial blood gas"),
-    "po2_max":             dict(label="PO₂ (max)",              unit="mmHg",       vmin=20.0,  vmax=600.0, step=1.0,
-                                  group="Arterial blood gas"),
-    "pco2_max":            dict(label="PCO₂ (max)",             unit="mmHg",       vmin=20.0,  vmax=120.0, step=0.5,
-                                  group="Arterial blood gas"),
-    "ph_min":              dict(label="pH (min)",               unit="",           vmin=6.80,  vmax=7.80,  step=0.01,
-                                  group="Arterial blood gas"),
-    "lactate_max":         dict(label="Lactate (max)",          unit="mmol/L",     vmin=0.3,   vmax=20.0,  step=0.1,
-                                  group="Arterial blood gas"),
-
-    # — Hematology / coagulation —
-    "hemoglobin_min":      dict(label="Hemoglobin (min)",       unit="g/dL",       vmin=4.0,   vmax=20.0,  step=0.1,
-                                  group="Hematology & coagulation"),
-    "platelets_max":       dict(label="Platelets (max)",        unit="×10⁹/L",     vmin=10.0,  vmax=1000.0,step=1.0,
-                                  group="Hematology & coagulation"),
-    "ptt_min":             dict(label="PTT (min)",              unit="sec",        vmin=15.0,  vmax=200.0, step=0.5,
-                                  group="Hematology & coagulation"),
-    "ptt_max":             dict(label="PTT (max)",              unit="sec",        vmin=15.0,  vmax=200.0, step=0.5,
-                                  group="Hematology & coagulation"),
-    "pt_max":              dict(label="PT (max)",               unit="sec",        vmin=10.0,  vmax=80.0,  step=0.1,
-                                  group="Hematology & coagulation"),
-    "inr_max":             dict(label="INR (max)",              unit="",           vmin=0.8,   vmax=10.0,  step=0.05,
-                                  group="Hematology & coagulation"),
-    "fibrinogen_min":      dict(label="Fibrinogen (min)",       unit="mg/dL",      vmin=50.0,  vmax=1000.0,step=1.0,
-                                  group="Hematology & coagulation"),
-
-    # — Chemistry / electrolytes / renal —
-    "sodium_max":          dict(label="Sodium (max)",           unit="mmol/L",     vmin=120.0, vmax=170.0, step=1.0,
-                                  group="Chemistry & renal"),
-    "potassium_min":       dict(label="Potassium (min)",        unit="mmol/L",     vmin=2.0,   vmax=7.0,   step=0.1,
-                                  group="Chemistry & renal"),
-    "bicarbonate_min":     dict(label="Bicarbonate (min)",      unit="mmol/L",     vmin=5.0,   vmax=45.0,  step=0.5,
-                                  group="Chemistry & renal"),
-    "bun_max":             dict(label="BUN (max)",              unit="mg/dL",      vmin=2.0,   vmax=200.0, step=1.0,
-                                  group="Chemistry & renal"),
-    "creatinine_min":      dict(label="Creatinine (min)",       unit="mg/dL",      vmin=0.2,   vmax=15.0,  step=0.05,
-                                  group="Chemistry & renal"),
-    "aniongap_min":        dict(label="Anion gap (min)",        unit="mmol/L",     vmin=0.0,   vmax=40.0,  step=0.5,
-                                  group="Chemistry & renal"),
-    "aniongap_max":        dict(label="Anion gap (max)",        unit="mmol/L",     vmin=0.0,   vmax=40.0,  step=0.5,
-                                  group="Chemistry & renal"),
-}
-
-GROUP_ORDER = [
-    "Mechanical ventilation",
-    "Comorbidities & treatments",
-    "Vital signs",
-    "Arterial blood gas",
-    "Hematology & coagulation",
-    "Chemistry & renal",
-]
+st.set_page_config(page_title="Reintubation after cardiac surgery (research model)", layout="wide")
 
 
-# ----------------------------------------------------------------------------
-# Streamlit page setup
-# ----------------------------------------------------------------------------
-st.set_page_config(
-    page_title=APP_TITLE,
-    page_icon="🫁",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+@st.cache_resource
+def load():
+    meta = json.loads((HERE / "app_meta.json").read_text())
+    booster = xgb.Booster()
+    booster.load_model(str(HERE / "model.json"))
+    missing = [f for f in meta["features"] if f not in SPEC]
+    if missing:
+        raise RuntimeError("app_meta.json lists predictors without an input definition: %s" % missing)
+    return meta, booster
 
 
-# ----------------------------------------------------------------------------
-# Cached loaders
-# ----------------------------------------------------------------------------
-@st.cache_resource(show_spinner="Loading model bundle…")
-def load_bundle_from_path(path: str | os.PathLike) -> dict:
-    with open(path, "rb") as f:
-        return pickle.load(f)
+def label(f):
+    lab, unit = SPEC[f][0], SPEC[f][1]
+    return "%s (%s)" % (lab, unit) if unit else lab
 
 
-@st.cache_resource(show_spinner="Loading model bundle…")
-def load_bundle_from_bytes(file_bytes: bytes) -> dict:
-    import io
-    return pickle.load(io.BytesIO(file_bytes))
+def pct(x, d=1):
+    return ("%." + str(d) + "f%%") % (100 * x)
 
 
-@st.cache_resource(show_spinner="Building SHAP explainer…")
-def get_explainer(_model):
-    """TreeExplainer is built once. The leading underscore tells Streamlit
-    not to hash the un-hashable XGBoost object."""
-    return shap.TreeExplainer(_model)
+def predict(booster, x):
+    names = booster.feature_names
+    dm = xgb.DMatrix(x.reshape(1, -1), feature_names=names) if names else xgb.DMatrix(x.reshape(1, -1))
+    p = float(booster.predict(dm)[0])
+    contrib = booster.predict(dm, pred_contribs=True)[0]
+    return p, np.asarray(contrib[:-1], float), float(contrib[-1])
 
 
-# ----------------------------------------------------------------------------
-# UI helpers
-# ----------------------------------------------------------------------------
-def imputer_defaults(bundle: dict) -> dict[str, float]:
-    """Pull median values from the bundle's SimpleImputer."""
-    feats = bundle["features"]
-    stats = np.asarray(bundle["imputer"].statistics_, dtype=float)
-    return dict(zip(feats, stats.tolist()))
-
-
-def build_input_form(bundle: dict) -> dict[str, float]:
-    """Render the input form, return a {feature: value} dict."""
-    defaults = imputer_defaults(bundle)
-    values: dict[str, float] = {}
-
-    # Build groups
-    grouped: dict[str, list[str]] = {g: [] for g in GROUP_ORDER}
-    for feat, spec in FEATURE_SPECS.items():
-        grouped[spec["group"]].append(feat)
-    # Surface any feature not in our spec (defensive)
-    extra = [f for f in bundle["features"] if f not in FEATURE_SPECS]
-    if extra:
-        grouped.setdefault("Other", []).extend(extra)
-
-    for group in [*GROUP_ORDER, "Other"]:
-        feats_in_group = grouped.get(group, [])
-        if not feats_in_group:
-            continue
-        with st.expander(f"**{group}**", expanded=(group == "Mechanical ventilation"
-                                                    or group == "Comorbidities & treatments")):
-            cols = st.columns(2)
-            for i, feat in enumerate(feats_in_group):
-                spec = FEATURE_SPECS.get(feat, {})
-                col = cols[i % 2]
-                with col:
-                    if spec.get("binary"):
-                        v = st.radio(
-                            spec.get("label", feat),
-                            options=[0, 1],
-                            format_func=lambda x: "No (0)" if x == 0 else "Yes (1)",
-                            index=int(round(defaults.get(feat, 0))),
-                            horizontal=True,
-                            key=f"in_{feat}",
-                        )
-                    else:
-                        unit_suffix = (f"  ({spec['unit']})" if spec.get("unit") else "")
-                        v = st.number_input(
-                            spec.get("label", feat) + unit_suffix,
-                            min_value=float(spec.get("vmin", 0.0)),
-                            max_value=float(spec.get("vmax", 1e6)),
-                            value=float(defaults.get(feat, spec.get("default", 0.0))),
-                            step=float(spec.get("step", 1.0)),
-                            help=spec.get("help"),
-                            key=f"in_{feat}",
-                        )
-                    values[feat] = float(v)
-    return values
-
-
-def st_shap_html(plot, height: int = 200):
-    """Render an interactive (D3-based) SHAP visualization in Streamlit."""
-    shap_html = f"<head>{shap.getjs()}</head><body>{plot.html()}</body>"
-    components.html(shap_html, height=height, scrolling=True)
-
-
-def show_force_plot(explainer, shap_values_row, x_row, feature_names,
-                    feature_display_values):
-    """Try interactive HTML; fall back to matplotlib if needed."""
-    try:
-        force = shap.force_plot(
-            base_value=float(explainer.expected_value),
-            shap_values=shap_values_row,
-            features=feature_display_values,
-            feature_names=feature_names,
-        )
-        st_shap_html(force, height=170)
-    except Exception as e:
-        st.caption(f"Interactive force plot unavailable ({e}); "
-                   "falling back to static rendering.")
-        fig = plt.figure(figsize=(11, 2.5))
-        shap.force_plot(
-            base_value=float(explainer.expected_value),
-            shap_values=shap_values_row,
-            features=feature_display_values,
-            feature_names=feature_names,
-            matplotlib=True,
-            show=False,
-        )
-        st.pyplot(plt.gcf(), clear_figure=True)
-
-
-def show_waterfall_plot(explainer, shap_values_row, x_row, feature_names):
-    explanation = shap.Explanation(
-        values=shap_values_row,
-        base_values=float(explainer.expected_value),
-        data=x_row,
-        feature_names=feature_names,
-    )
-    fig = plt.figure(figsize=(9, 6))
-    shap.plots.waterfall(explanation, max_display=14, show=False)
-    st.pyplot(plt.gcf(), clear_figure=True)
-
-
-# ----------------------------------------------------------------------------
-# Main
-# ----------------------------------------------------------------------------
-def main():
-    # ---- Sidebar ----
+def sidebar(meta):
+    v, t = meta["validation"], meta["training"]
+    i, e, lr = v["internal"], v["external"], v["logistic_regression"]
     with st.sidebar:
-        st.title("⚙️ Settings")
-
-        # Model loader
-        st.subheader("Model")
-        bundle = None
-        if DEFAULT_MODEL_PATH.exists():
-            try:
-                bundle = load_bundle_from_path(str(DEFAULT_MODEL_PATH))
-                st.success(f"Loaded **{DEFAULT_MODEL_PATH.name}**")
-            except Exception as e:
-                st.error(f"Failed to load default model: {e}")
-        if bundle is None:
-            uploaded = st.file_uploader(
-                "Upload `.pkl` model bundle",
-                type=["pkl"],
-                help="The v2 bundle: dict with keys `model`, `imputer`, "
-                     "`features`, `thresholds`.",
-            )
-            if uploaded is None:
-                st.info("Place `xgb_extubation_failure_v2.pkl` next to "
-                         "`app.py` or upload it here.")
-                st.stop()
-            try:
-                bundle = load_bundle_from_bytes(uploaded.getvalue())
-                st.success(f"Loaded **{uploaded.name}**")
-            except Exception as e:
-                st.error(f"Could not unpickle: {e}")
-                st.stop()
-
-        # Threshold selector
-        st.subheader("Decision threshold")
-        thresholds_in_bundle = bundle.get("thresholds", {}) or {}
-        # Compose the menu from the bundle's thresholds (fallback to defaults)
-        choices = {}
-        if "sens80" in thresholds_in_bundle:
-            choices[f"Sens-80  (p = {thresholds_in_bundle['sens80']:.3f})"] = \
-                thresholds_in_bundle["sens80"]
-        if "youden" in thresholds_in_bundle:
-            choices[f"Youden  (p = {thresholds_in_bundle['youden']:.3f})"] = \
-                thresholds_in_bundle["youden"]
-        if "default" in thresholds_in_bundle:
-            choices[f"Default  (p = {thresholds_in_bundle['default']:.2f})"] = \
-                thresholds_in_bundle["default"]
-        if not choices:
-            choices = DEFAULT_THRESHOLDS
-        choice = st.selectbox("Operating point", list(choices.keys()), index=1)
-        chosen_threshold = float(choices[choice])
-        st.caption(f"Selected p = **{chosen_threshold:.4f}**")
-
-        # Model meta
-        st.subheader("Model info")
-        meta = bundle.get("metadata", {}) or {}
+        st.markdown("### Research and educational use only")
+        st.warning("This model is not a clinical tool. Do not use it to make decisions about individual patients.")
+        st.markdown("**Predicts** the probability of %s, at the moment of extubation, in %s. Predictors use only "
+                    "information recorded up to extubation." % (meta["outcome"], meta["scope"]))
+        st.markdown("**Model.** XGBoost (%d trees, depth %d) trained on %s: %d stays, %d reintubations. Missing "
+                    "values are replaced by the training median." % (t["hp"]["n_estimators"], t["hp"]["max_depth"],
+                                                                     t["database"], t["n"], t["events"]))
+        st.markdown("**Validation**")
         st.markdown(
-            f"- Version: `{meta.get('version', 'unknown')}`\n"
-            f"- Trained on: {meta.get('trained_on', 'MIMIC-IV')}\n"
-            f"- N train: {meta.get('n_train', 'n/a')}\n"
-            f"- Positive rate: {meta.get('positive_rate', 'n/a')}\n"
-            f"- Features: {len(bundle['features'])}"
-        )
-        with st.expander("Validation performance"):
-            st.markdown(
-                "- **MIMIC-IV internal CV (OOF)**  AUROC 0.862 [0.841, 0.881], "
-                "AUPRC 0.316, Brier 0.037\n"
-                "- **eICU clean (mv > 0, n=756)**  AUROC 0.766 [0.687, 0.836]\n"
-                "- **eICU full (n=1,232)**  AUROC 0.615 [0.565, 0.663]"
-            )
+            "- Internal (5-fold, out of fold): AUROC %.3f (95%% CI %.3f-%.3f); calibration intercept %.2f, slope %.2f\n"
+            "- External, %s (%d stays, %d reintubations): AUROC %.3f (%.3f-%.3f); calibration intercept %.2f, "
+            "slope %.2f; mean predicted risk %s against an observed %s\n"
+            "- Logistic regression on the same predictors: AUROC %.3f internal, %.3f external"
+            % (i["auroc"], i["lo"], i["hi"], i["cal_intercept"], i["cal_slope"], e["database"], e["n"], e["events"],
+               e["auroc"], e["lo"], e["hi"], e["cal_intercept"], e["cal_slope"], pct(e["mean_pred"]),
+               pct(e["events"] / e["n"]), lr["internal_auroc"], lr["external_auroc"]))
+        x = meta["explanation_transfer"]
+        st.markdown("**Does the explanation transfer?** A model trained independently on %s ranked the predictors' "
+                    "importance with a Spearman correlation of %.2f (95%% CI %.2f to %.2f) to this model's ranking; "
+                    "the chance floor (99th percentile) is %.2f and the ceiling set by sampling noise %.2f. "
+                    "The per-patient explanation describes this fitted model, not how reintubation risk arises in "
+                    "other hospitals." % (e["database"], x["c2_spearman"], x["c2_ci"][0], x["c2_ci"][1],
+                                          x["floor_p99"], x["ceiling"]))
+        pv = meta["provenance"]
+        st.caption("Model file exported from %s (md5 %s), xgboost %s." % (pv["source_bundle"], pv["source_md5"][:8],
+                                                                         pv["xgboost"]))
 
-        st.divider()
-        st.caption(
-            "⚠️ **Research / educational use only.** Predictions are "
-            "model-based estimates; clinical decisions must integrate the "
-            "full clinical picture and the calibration drift observed on "
-            "the eICU full cohort."
-        )
 
-    # ---- Main panel ----
-    st.title(f"🫁 {APP_TITLE}")
-    st.caption(APP_SUB)
+def inputs(meta):
+    med = meta["medians"]
+    cont = [f for f in meta["features"] if f not in BINARY]
+    not_measured = st.multiselect(
+        "Predictors not measured (the model then uses the training median, as it did for missing values in the study)",
+        options=cont, format_func=label, key="not_measured")
+    values = {}
+    with st.form("patient"):
+        for sec in SECTIONS:
+            feats = [f for f in meta["features"] if SPEC[f][2] == sec]
+            with st.expander(sec, expanded=sec in ("Ventilation", "Comorbidity and renal support")):
+                cols = st.columns(2)
+                for k, f in enumerate(feats):
+                    lab, unit, _, lo, hi, step, dec, hlp = SPEC[f]
+                    with cols[k % 2]:
+                        if f in BINARY:
+                            values[f] = float(st.radio(lab, [0, 1], index=int(round(med[f])), horizontal=True,
+                                                       format_func=lambda z: "Yes" if z else "No", help=hlp,
+                                                       key="in_" + f))
+                        else:
+                            m = float(med[f])
+                            values[f] = st.number_input(label(f), min_value=float(min(lo, m)), max_value=float(max(hi, m)),
+                                                        value=m, step=float(step), format="%%.%df" % dec, help=hlp,
+                                                        disabled=f in not_measured, key="in_" + f)
+        go = st.form_submit_button("Estimate risk and explain", type="primary")
+    for f in not_measured:
+        values[f] = np.nan
+    return go, values
 
-    st.subheader("Patient inputs")
-    st.caption("Defaults are the training-cohort medians; adjust the "
-               "values you have measured. Click **Predict and explain** "
-               "to score the patient — results stay visible while you edit.")
 
-    with st.form("patient_inputs", clear_on_submit=False):
-        values = build_input_form(bundle)
-        submitted = st.form_submit_button(
-            "🩺 Predict and explain",
-            type="primary",
-            use_container_width=True,
-        )
+def results(meta, booster, values):
+    feats, med = meta["features"], meta["medians"]
+    x = np.array([values[f] for f in feats], float)
+    imputed = np.isnan(x)
+    xi = np.where(imputed, [med[f] for f in feats], x)
+    p, sv, base = predict(booster, xi)
+    v, thr = meta["validation"], meta["thresholds"]
+    st.subheader("Estimated risk")
+    c1, c2 = st.columns([1, 2])
+    c1.metric("Probability of reintubation within 48 hours", pct(p))
+    obs_m = v["internal"]["events"] / v["internal"]["n"]
+    obs_e = v["external"]["events"] / v["external"]["n"]
+    note = "Observed rate: %s in the %s development cohort, %s in %s." % (
+        pct(obs_m), meta["training"]["database"], pct(obs_e), v["external"]["database"])
+    if v["external"]["mean_pred"] < obs_e:
+        note += " In %s the model's predictions were too low on average (mean predicted %s)." % (
+            v["external"]["database"], pct(v["external"]["mean_pred"]))
+    c2.markdown(note)
+    op = v["operating_points"]
+    rows = []
+    for key, name in (("youden", "Youden"), ("sens80", "80% sensitivity")):
+        o = op[key]
+        rows.append({"Study threshold": "%s: %s" % (name, pct(thr[key], 2)),
+                     "This estimate": "above" if p >= thr[key] else "below",
+                     "Sensitivity / specificity, MIMIC-IV": "%.2f / %.2f" % (o["mimic"]["sensitivity"], o["mimic"]["specificity"]),
+                     "Sensitivity / specificity, eICU-CRD": "%.2f / %.2f" % (o["eicu"]["sensitivity"], o["eicu"]["specificity"]),
+                     "Net benefit in eICU-CRD: model vs treat all": "%.4f vs %.4f" % (o["eicu"]["net_benefit"], o["eicu"]["treat_all_nb"])})
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption("Thresholds were derived from out-of-fold predictions in MIMIC-IV. They are reported for orientation "
+               "only and are not recommendations.")
 
-    if not submitted and "last_x_row" not in st.session_state:
-        st.info("Fill in the patient's values above, then click "
-                "**Predict and explain**.")
-        return
+    st.subheader("How this model arrived at the estimate")
+    order = np.argsort(-np.abs(sv))
+    top = list(order[:12])
+    rest = float(sv[order[12:]].sum())
+    def shown(j):
+        f = feats[j]
+        if f in BINARY:
+            return "yes" if xi[j] >= 0.5 else "no"
+        return (("%%.%df" % SPEC[f][6]) % xi[j]) + (" " + SPEC[f][1] if SPEC[f][1] else "")
+    names = ["%s = %s%s" % (SPEC[feats[j]][0], shown(j), " (median)" if imputed[j] else "") for j in top]
+    vals = [float(sv[j]) for j in top]
+    names.append("%d other predictors" % (len(feats) - 12)); vals.append(rest)
+    fig, ax = plt.subplots(figsize=(8.6, 0.36 * len(vals) + 1.1))
+    y = np.arange(len(vals))[::-1]
+    ax.barh(y, vals, height=0.62, color=[UP if s > 0 else DOWN for s in vals])
+    lim = max(0.05, max(abs(s) for s in vals)) * 1.35
+    for yy, s in zip(y, vals):
+        ax.text(s + (0.012 * lim if s >= 0 else -0.012 * lim), yy, "%+.2f" % s, va="center",
+                ha="left" if s >= 0 else "right", fontsize=8, color=INK)
+    ax.set_yticks(y); ax.set_yticklabels(names, fontsize=8, color=INK); ax.set_xlim(-lim, lim)
+    ax.axvline(0, color=INK2, lw=0.8)
+    ax.set_xlabel("Contribution to the log-odds (SHAP value): right raises, left lowers the estimate", fontsize=8,
+                  color=INK2)
+    for s in ("top", "right", "left"):
+        ax.spines[s].set_visible(False)
+    ax.tick_params(axis="x", labelsize=8, colors=INK2); ax.tick_params(axis="y", length=0)
+    fig.tight_layout()
+    st.pyplot(fig, clear_figure=True)
+    margin = base + float(sv.sum())
+    st.caption("Baseline log-odds %.2f + sum of contributions %+.2f = %.2f, i.e. a probability of %s. SHAP values "
+               "describe this fitted model; they are not causal effects." % (base, float(sv.sum()), margin,
+                                                                           pct(1 / (1 + np.exp(-margin)))))
+    with st.expander("All predictors"):
+        st.dataframe(pd.DataFrame({
+            "Predictor": [label(f) for f in feats],
+            "Value used": [("%%.%df" % SPEC[f][6]) % xi[k] if f not in BINARY else ("yes" if xi[k] >= 0.5 else "no")
+                           for k, f in enumerate(feats)],
+            "Training median used": ["yes" if imputed[k] else "" for k in range(len(feats))],
+            "SHAP (log-odds)": np.round(sv, 3)}).iloc[np.argsort(-np.abs(sv))],
+            hide_index=True, width="stretch")
 
-    # Build / retrieve the input row in the model's feature order
-    feature_names = list(bundle["features"])
-    if submitted:
-        x_row = np.array([values[f] for f in feature_names], dtype=float)
-        st.session_state["last_x_row"] = x_row
-        st.session_state["last_values"] = values
+
+def main():
+    meta, booster = load()
+    sidebar(meta)
+    st.title(meta["title"])
+    st.caption("Revised research model; the article and code are listed in the repository README. Defaults are "
+               "the training medians; enter the values recorded before extubation.")
+    go, values = inputs(meta)
+    if go:
+        st.session_state["values"] = values
+    if "values" in st.session_state:
+        results(meta, booster, st.session_state["values"])
     else:
-        x_row = st.session_state["last_x_row"]
-        values = st.session_state["last_values"]
-
-    # ---- Prediction ----
-    model = bundle["model"]
-    proba = float(model.predict_proba(x_row.reshape(1, -1))[0, 1])
-    above_thr = proba >= chosen_threshold
-
-    # Risk band (uses Sens-80 and Youden as cut-points)
-    sens80 = float(thresholds_in_bundle.get("sens80", 0.0317))
-    youden = float(thresholds_in_bundle.get("youden", 0.0491))
-    if proba < sens80:
-        band, band_color = "Low risk",       "#2D6A4F"
-    elif proba < youden:
-        band, band_color = "Moderate risk",  "#C28A2C"
-    else:
-        band, band_color = "High risk",      "#A0322F"
-
-    # ---- Results ----
-    st.divider()
-    st.subheader("Results")
-    c1, c2, c3 = st.columns([1.1, 1, 1])
-    with c1:
-        st.metric("Predicted probability of extubation failure",
-                  f"{proba*100:.1f}%")
-    with c2:
-        st.markdown(
-            f"**Risk band**\n\n"
-            f"<span style='display:inline-block;padding:4px 12px;"
-            f"border-radius:12px;background:{band_color};color:white;"
-            f"font-weight:600;font-size:0.95rem;'>{band}</span>",
-            unsafe_allow_html=True,
-        )
-        st.caption(
-            f"Bands: low &lt; {sens80:.3f} ≤ moderate &lt; {youden:.3f} ≤ high"
-        )
-    with c3:
-        st.metric(
-            f"Above selected threshold (p ≥ {chosen_threshold:.3f})",
-            "Yes" if above_thr else "No",
-        )
-
-    st.markdown(
-        f"_Recommended initial threshold from the model bundle is "
-        f"**Youden p = {youden:.3f}** (balanced sens/spec) or "
-        f"**Sens-80 p = {sens80:.3f}** (high-sensitivity screening); "
-        f"choose based on the clinical cost of missed extubation failures._"
-    )
-
-    # ---- SHAP ----
-    st.divider()
-    st.subheader("Why this prediction? — individual SHAP explanation")
-
-    explainer = get_explainer(model)
-    shap_values = explainer.shap_values(x_row.reshape(1, -1))
-    # XGBoost binary returns a single 2D array in logit space
-    if isinstance(shap_values, list):
-        shap_values = shap_values[1] if len(shap_values) == 2 else shap_values[0]
-    sv_row = np.asarray(shap_values).reshape(-1)
-    base_value = float(np.atleast_1d(np.asarray(explainer.expected_value)).ravel()[0])
-
-    # Display values: round nicely so the force plot reads cleanly
-    feature_display_values = np.array([
-        round(values[f], 2) for f in feature_names
-    ], dtype=float)
-
-    st.markdown("**Force plot** (red = pushes toward higher risk, "
-                "blue = lower risk)")
-    show_force_plot(explainer, sv_row, x_row, feature_names,
-                    feature_display_values)
-
-    # Top-contributing features
-    contrib_df = pd.DataFrame({
-        "Feature": [f.replace("_", " ") for f in feature_names],
-        "Patient value": [values[f] for f in feature_names],
-        "SHAP (logit)": sv_row,
-        "|SHAP|": np.abs(sv_row),
-        "Direction": np.where(sv_row >= 0, "↑ risk", "↓ risk"),
-    }).sort_values("|SHAP|", ascending=False).reset_index(drop=True)
-
-    with st.expander("📊 Top contributing features (table)"):
-        st.dataframe(
-            contrib_df.head(15).style.format({
-                "Patient value": "{:.2f}",
-                "SHAP (logit)": "{:+.3f}",
-                "|SHAP|": "{:.3f}",
-            }),
-            hide_index=True,
-            use_container_width=True,
-        )
-        # Compose a one-line natural-language summary
-        top3 = contrib_df.head(3)
-        bullet = " · ".join(
-            f"**{row.Feature}** = {row['Patient value']:.2f} "
-            f"({row.Direction}, SHAP {row['SHAP (logit)']:+.2f})"
-            for _, row in top3.iterrows()
-        )
-        st.markdown(f"Top-3 drivers for this patient: {bullet}")
-
-    with st.expander("🌊 Waterfall plot (alternative view)"):
-        try:
-            show_waterfall_plot(explainer, sv_row, x_row, feature_names)
-        except Exception as e:
-            st.warning(f"Could not render waterfall plot: {e}")
-
-    # Math check (additivity)
-    raw_logit_pred = base_value + sv_row.sum()
-    proba_from_shap = 1.0 / (1.0 + np.exp(-raw_logit_pred))
-    with st.expander("🔬 Sanity check: SHAP additivity"):
-        st.markdown(
-            f"- base log-odds (model expected_value): `{base_value:+.4f}`\n"
-            f"- + Σ SHAP values: `{sv_row.sum():+.4f}`\n"
-            f"- = predicted log-odds: `{raw_logit_pred:+.4f}`\n"
-            f"- σ(predicted log-odds) = **{proba_from_shap*100:.2f}%** "
-            f"(should match the predicted probability above)"
-        )
+        st.info("Enter the patient's values, then choose \"Estimate risk and explain\".")
 
 
-if __name__ == "__main__":
-    main()
+main()
