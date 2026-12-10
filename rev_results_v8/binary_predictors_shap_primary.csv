@@ -1,0 +1,10 @@
+model_data,feature,share_positive,mean_abs_shap_all,mean_abs_shap_positive,mean_abs_shap_negative
+frozen MIMIC model on MIMIC,received_rrt,0.027720739219712527,0.0,0.0,0.0
+frozen MIMIC model on MIMIC,cerebrovascular_disease,0.09929598122616604,0.008468062616884708,0.04191616177558899,0.004780656658113003
+frozen MIMIC model on MIMIC,congestive_heart_failure,0.28424757993546496,0.019169067963957787,0.026289451867341995,0.01634134352207184
+frozen MIMIC model on eICU,received_rrt,0.028552456839309428,0.0,0.0,0.0
+frozen MIMIC model on eICU,cerebrovascular_disease,0.09096945551128818,0.008843787014484406,0.04577384144067764,0.005148084834218025
+frozen MIMIC model on eICU,congestive_heart_failure,0.18813634351482958,0.017225781455636024,0.026906784623861313,0.01498236320912838
+independent eICU model on eICU (cross-fitted),received_rrt,0.028552456839309428,0.0,0.0,0.0
+independent eICU model on eICU (cross-fitted),cerebrovascular_disease,0.09096945551128818,0.038743544935624784,0.17560575572533618,0.025047326617005015
+independent eICU model on eICU (cross-fitted),congestive_heart_failure,0.18813634351482958,0.011791780061447592,0.029344850035713,0.00772413843709492

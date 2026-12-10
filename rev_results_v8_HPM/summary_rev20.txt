@@ -1,0 +1,61 @@
+== framework [primary] primary configuration HP_M (aggregate only) ==
+target prevalence 0.0387; degenerate (protocol rule): ['fibrinogen_min', 'lactate_max']
+all28 C1: spearman 0.918 pct(0.911-0.928) bc(0.906-0.924) below 0.32; rbo 0.739 pct(0.728-0.743) bc(0.732-0.743) below 0.59; jaccard5 0.667 pct(0.667-0.667) bc(0.667-0.667) below 0.51
+all28 C2: spearman 0.454 pct(0.309-0.688) bc(0.187-0.590) below 0.28; rbo 0.416 pct(0.346-0.688) bc(0.276-0.512) below 0.16; jaccard5 0.111 pct(0.000-0.429) bc(0.000-0.250) below 0.23
+all28 C1 across seeds (full data): spearman median 0.915 IQR 0.905-0.924 range 0.857-0.951; rbo median 0.783 IQR 0.740-0.850 range 0.705-0.883; jaccard5 median 0.429 IQR 0.429-0.667 range 0.250-0.667
+all28 C2 across seeds (full data): spearman median 0.452 IQR 0.427-0.472 range 0.365-0.498; rbo median 0.435 IQR 0.419-0.523 range 0.356-0.570; jaccard5 median 0.111 IQR 0.111-0.111 range 0.111-0.250
+all28 floors (p=28): spearman p95 0.318 p99 0.438; rbo p95 0.492 p99 0.581; jaccard5 p95 0.250 p99 0.429
+all28 R1: spearman 0.997 (0.993-0.999); rbo 0.985 (0.973-0.997); jaccard5 1.000 (0.667-1.000)
+all28 HP_M ME_boot_pair: spearman 0.767 (0.583-0.894); rbo 0.632 (0.452-0.784); jaccard5 0.429 (0.111-0.667)
+all28 HP_M E_boot_pair: spearman 0.853 (0.750-0.919); rbo 0.756 (0.620-0.869); jaccard5 0.429 (0.250-0.667)
+all28 HP_M ME_split_half: spearman 0.583 (0.355-0.745); rbo 0.481 (0.351-0.692); jaccard5 0.250 (0.000-0.429)
+all28 HP_M E_split_half: spearman 0.757 (0.601-0.882); rbo 0.636 (0.494-0.798); jaccard5 0.429 (0.111-0.667)
+all28 HP_M M_split_half: spearman 0.664 (0.460-0.812); rbo 0.540 (0.397-0.746); jaccard5 0.250 (0.111-0.429)
+all28 HP_M Spearman-Brown: ME_split_half 0.737; E_split_half 0.862; M_split_half 0.798
+all28 HP_E ME_boot_pair: spearman 0.615 (0.387-0.761); rbo 0.662 (0.493-0.818); jaccard5 0.429 (0.250-0.667)
+all28 HP_E E_boot_pair: spearman 0.689 (0.518-0.833); rbo 0.685 (0.517-0.823); jaccard5 0.429 (0.250-0.842)
+all28 HP_E ME_split_half: spearman 0.433 (0.218-0.656); rbo 0.557 (0.401-0.731); jaccard5 0.250 (0.111-0.667)
+all28 HP_E E_split_half: spearman 0.536 (0.329-0.713); rbo 0.583 (0.459-0.755); jaccard5 0.429 (0.111-0.667)
+all28 HP_E M_split_half: spearman 0.471 (0.267-0.707); rbo 0.593 (0.418-0.748); jaccard5 0.250 (0.111-0.554)
+all28 HP_E Spearman-Brown: ME_split_half 0.604; E_split_half 0.698; M_split_half 0.640
+all28 ceiling spearman/bootstrap_pair: rME 0.767 rE 0.853 geo 0.809 min 0.767 C2/geo 0.562 frac 0.043
+all28 ceiling spearman/split_half: rME 0.583 rE 0.757 geo 0.664 min 0.583 C2/geo 0.684 frac 0.070
+all28 ceiling spearman/spearman_brown: rME 0.737 rE 0.862 geo 0.797 min 0.737 C2/geo 0.570 frac 0.044
+all28 ceiling rbo/bootstrap_pair: rME 0.632 rE 0.756 geo 0.692 min 0.632 C2/geo 0.601 frac -1.484
+all28 ceiling rbo/split_half: rME 0.481 rE 0.636 geo 0.553 min 0.481 C2/geo 0.752 frac nan
+all28 ceiling jaccard5/bootstrap_pair: rME 0.429 rE 0.429 geo 0.429 min 0.429 C2/geo 0.259 frac nan
+all28 ceiling jaccard5/split_half: rME 0.250 rE 0.429 geo 0.327 min 0.250 C2/geo 0.339 frac nan
+all28 C2 with HP_E eICU model: spearman 0.280; rbo 0.399; jaccard5 0.111
+protocol C1: spearman 0.961 pct(0.954-0.973) bc(0.949-0.969) below 0.32; rbo 0.782 pct(0.771-0.789) bc(0.771-0.789) below 0.51; jaccard5 0.667 pct(0.667-0.667) bc(0.667-0.667) below 0.50
+protocol C2: spearman 0.426 pct(0.284-0.682) bc(0.139-0.565) below 0.27; rbo 0.423 pct(0.353-0.700) bc(0.281-0.512) below 0.15; jaccard5 0.111 pct(0.000-0.429) bc(0.000-0.250) below 0.23
+protocol C1 across seeds (full data): spearman median 0.966 IQR 0.960-0.972 range 0.951-0.980; rbo median 0.822 IQR 0.779-0.884 range 0.745-0.929; jaccard5 median 0.667 IQR 0.429-0.667 range 0.429-1.000
+protocol C2 across seeds (full data): spearman median 0.428 IQR 0.397-0.444 range 0.364-0.465; rbo median 0.441 IQR 0.425-0.529 range 0.363-0.578; jaccard5 median 0.111 IQR 0.111-0.111 range 0.111-0.250
+protocol floors (p=26): spearman p95 0.332 p99 0.462; rbo p95 0.514 p99 0.603; jaccard5 p95 0.250 p99 0.429
+protocol R1: spearman 0.996 (0.992-0.999); rbo 0.980 (0.963-0.997); jaccard5 0.667 (0.667-1.000)
+protocol HP_M ME_boot_pair: spearman 0.777 (0.589-0.893); rbo 0.642 (0.467-0.798); jaccard5 0.429 (0.111-0.667)
+protocol HP_M E_boot_pair: spearman 0.839 (0.739-0.913); rbo 0.759 (0.630-0.871); jaccard5 0.429 (0.250-0.667)
+protocol HP_M ME_split_half: spearman 0.587 (0.344-0.756); rbo 0.494 (0.358-0.701); jaccard5 0.250 (0.000-0.429)
+protocol HP_M E_split_half: spearman 0.735 (0.558-0.865); rbo 0.640 (0.497-0.804); jaccard5 0.429 (0.111-0.667)
+protocol HP_M M_split_half: spearman 0.683 (0.470-0.822); rbo 0.578 (0.428-0.776); jaccard5 0.250 (0.111-0.435)
+protocol HP_M Spearman-Brown: ME_split_half 0.740; E_split_half 0.847; M_split_half 0.812
+protocol HP_E ME_boot_pair: spearman 0.633 (0.422-0.774); rbo 0.674 (0.504-0.832); jaccard5 0.429 (0.250-0.667)
+protocol HP_E E_boot_pair: spearman 0.693 (0.509-0.838); rbo 0.696 (0.525-0.832); jaccard5 0.429 (0.250-0.842)
+protocol HP_E ME_split_half: spearman 0.449 (0.259-0.692); rbo 0.580 (0.433-0.738); jaccard5 0.250 (0.111-0.667)
+protocol HP_E E_split_half: spearman 0.524 (0.308-0.728); rbo 0.588 (0.467-0.757); jaccard5 0.429 (0.111-0.667)
+protocol HP_E M_split_half: spearman 0.494 (0.287-0.706); rbo 0.617 (0.435-0.769); jaccard5 0.250 (0.111-0.667)
+protocol HP_E Spearman-Brown: ME_split_half 0.620; E_split_half 0.688; M_split_half 0.661
+protocol ceiling spearman/bootstrap_pair: rME 0.777 rE 0.839 geo 0.808 min 0.777 C2/geo 0.528 frac -0.103
+protocol ceiling spearman/split_half: rME 0.587 rE 0.735 geo 0.657 min 0.587 C2/geo 0.649 frac -0.182
+protocol ceiling spearman/spearman_brown: rME 0.740 rE 0.847 geo 0.792 min 0.740 C2/geo 0.539 frac -0.108
+protocol ceiling rbo/bootstrap_pair: rME 0.642 rE 0.759 geo 0.698 min 0.642 C2/geo 0.606 frac -1.896
+protocol ceiling rbo/split_half: rME 0.494 rE 0.640 geo 0.562 min 0.494 C2/geo 0.752 frac nan
+protocol ceiling jaccard5/bootstrap_pair: rME 0.429 rE 0.429 geo 0.429 min 0.429 C2/geo 0.259 frac nan
+protocol ceiling jaccard5/split_half: rME 0.250 rE 0.429 geo 0.327 min 0.250 C2/geo 0.339 frac nan
+protocol C2 with HP_E eICU model: spearman 0.253; rbo 0.407; jaccard5 0.111
+== framework [composite] primary configuration HP_M (aggregate only) ==
+target prevalence 0.0428; degenerate (protocol rule): ['fibrinogen_min', 'lactate_max']
+all28 C1: spearman 0.944 pct(0.940-0.948) bc(0.940-0.948) below 0.47; rbo 0.875 pct(0.857-0.885) bc(0.868-0.885) below 0.71; jaccard5 0.667 pct(0.429-0.667) bc(0.429-0.667) below 0.59
+all28 C2: spearman 0.357 pct(0.271-0.651) bc(0.063-0.446) below 0.14; rbo 0.500 pct(0.329-0.663) bc(0.326-0.657) below 0.49; jaccard5 0.111 pct(0.000-0.429) bc(0.000-0.250) below 0.29
+protocol C1: spearman 0.981 pct(0.976-0.986) bc(0.976-0.986) below 0.51; rbo 0.913 pct(0.890-0.924) bc(0.893-0.929) below 0.59; jaccard5 0.667 pct(0.667-0.667) bc(0.667-0.667) below 0.49
+protocol C2: spearman 0.369 pct(0.238-0.629) bc(0.129-0.505) below 0.25; rbo 0.514 pct(0.340-0.675) bc(0.340-0.675) below 0.50; jaccard5 0.111 pct(0.000-0.429) bc(0.000-0.250) below 0.29
+floors by feature count (Spearman p99): p=5 0.900, p=10 0.733, p=15 0.596, p=20 0.522, p=26 0.462, p=28 0.438, p=40 0.367

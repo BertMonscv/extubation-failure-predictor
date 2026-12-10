@@ -1,25 +1,11 @@
-# =============================================================================
-# environment.yml  —  reproducibility environment ("extub") for the
-# extubation-failure / cross-database SHAP-consistency analysis.
-#
-# Versions are pinned to the verified `conda list -n extub` on the analysis
-# machine (osx-arm64 / macOS, Apple Silicon). This environment reproduces all
-# reported numbers, tables, and figures.
-#
-# numpy is pinned to 1.26.4 (numpy-1.x) — the correct-era pairing for
-# xgboost 1.7.6; there is NO numpy-2.x ABI issue with this stack.
-#
-# Recreate:
+# environment.yml - conda environment "extub" in which the analysis of release 2.0.0 was run
+# (extubation failure after cardiac surgery: MIMIC-IV development, eICU-CRD external validation, and the
+# cross-database comparison of SHAP feature importance).
+# Versions are pinned to the analysis machine (macOS, Apple Silicon); conda_list_extub.txt lists every package
+# installed there. All packages resolve from conda-forge (CPU builds of xgboost and lightgbm).
 #   conda env create -f environment.yml
 #   conda activate extub
-#
-# Notes:
-#  * All packages resolve from conda-forge (CPU builds of xgboost/lightgbm).
-#  * The frozen model file xgb_extubation_failure_v2.pkl was serialized under an
-#    earlier XGBoost; it loads under 1.7.6 with a benign compatibility warning.
-#  * For bit-exact, same-platform reproduction, use the full lock in
-#    results/conda_list_extub.txt rather than this version-pinned file.
-# =============================================================================
+# additional_files/af3.py also needs python-docx (pip install python-docx).
 name: extub
 channels:
   - conda-forge

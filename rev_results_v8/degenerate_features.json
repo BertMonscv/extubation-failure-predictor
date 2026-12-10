@@ -1,0 +1,15 @@
+{
+  "mimic": [],
+  "eicu": [
+    {
+      "feature": "lactate_max",
+      "share_missing": 0.9121292607348385,
+      "mode_share": 0.9141212926073484
+    },
+    {
+      "feature": "fibrinogen_min",
+      "share_missing": 0.5969455511288181,
+      "mode_share": 0.5991589198760513
+    }
+  ]
+}

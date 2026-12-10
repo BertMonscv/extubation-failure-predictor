@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-title: "Extubation-Failure Risk Predictor"
-message: "If you use this software, please cite both the manuscript and the software."
+title: "Extubation-failure predictor (cardiac surgery): extraction scripts, analysis code and aggregate outputs"
+message: "If you use this code or its outputs, please cite the article and this archive."
 type: software
 authors:
   - family-names: "Li"
@@ -16,32 +16,57 @@ authors:
 repository-code: "https://github.com/BertMonscv/extubation-failure-predictor"
 url: "https://github.com/BertMonscv/extubation-failure-predictor"
 abstract: >-
-  XGBoost-based clinical prediction model for extubation failure in
-  mechanically-ventilated ICU patients, trained on MIMIC-IV and externally
-  validated on the eICU Collaborative Research Database. Includes a
-  reproducible analysis pipeline, publication-grade figures, SHAP
-  explainability outputs, and an interactive Streamlit demonstration
-  application.
+  SQL extraction scripts, analysis and simulation code, and aggregate outputs
+  for an XGBoost model that predicts reintubation within 48 hours of the first
+  extubation in adults extubated in the ICU after cardiac surgery (CABG, valve
+  surgery, thoracic aortic surgery or heart transplantation). The model was
+  developed in MIMIC-IV v3.1 and externally validated in eICU-CRD v2.0. The
+  archive also covers a reference-anchored comparison of the model's SHAP
+  feature-importance rankings across the two databases, with a ground-truth
+  simulation. Patient-level data are not included; they are available from
+  PhysioNet under credentialed access. Version 2.0.0 accompanies the revised
+  manuscript and supersedes version 1.0.0. For research and education only;
+  not a clinical tool.
 keywords:
   - extubation failure
-  - ICU
-  - mechanical ventilation
-  - XGBoost
+  - reintubation
+  - cardiac surgery
+  - machine learning
   - SHAP
   - external validation
+  - reproducibility
+  - transportability
   - MIMIC-IV
   - eICU-CRD
-  - clinical decision support
 license: MIT
 version: "2.0.0"
-date-released: "2026-05-11"
 doi: "10.5281/zenodo.20965771"
 preferred-citation:
-  type: unpublished
-  title: "External validation and SHAP-based interpretation of an XGBoost model for predicting extubation failure in mechanically-ventilated ICU patients"
+  type: article
+  status: submitted
+  title: "External validation of an extubation-failure model after cardiac surgery: are its SHAP feature-importance explanations reproducible across databases?"
   authors:
     - family-names: "Li"
       given-names: "Zongyue"
+    - family-names: "Wang"
+      given-names: "Changyuan"
+    - family-names: "Yu"
+      given-names: "Mingyang"
+    - family-names: "Shi"
+      given-names: "Ruiqi"
+    - family-names: "Kong"
+      given-names: "Jinmo"
+    - family-names: "Feng"
+      given-names: "Hanchao"
+    - family-names: "Zhao"
+      given-names: "Meng"
+    - family-names: "Dai"
+      given-names: "Yawei"
+    - family-names: "Zhou"
+      given-names: "Jingxin"
+    - family-names: "Tang"
+      given-names: "Yihu"
+    - family-names: "Li"
+      given-names: "Mingke"
     - family-names: "Wu"
       given-names: "Yanhu"
-  year: 2026
